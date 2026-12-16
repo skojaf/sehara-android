@@ -20,11 +20,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 class LoginFlowV2(
     private val clientRepository: ClientRepository,
     private val scope: CoroutineScope,
-    private val onCredentialsReceived: (response: String, status: Int) -> Unit
+    private val onCredentialsReceived: (response: String, status: Int) -> Unit,
+    private val embeddedLoginEndpoint: String? = null
 ) {
     var isCompleted = false
 
@@ -35,7 +37,19 @@ class LoginFlowV2(
     private val pollRequests = Channel<Unit>(Channel.CONFLATED)
 
     val hasPollToken: Boolean
-        get() = !authObject?.poll?.token.isNullOrEmpty()
+        get() = if (embeddedLoginEndpoint == null) !authObject?.poll?.token.isNullOrEmpty() else embeddedLoginUrl != null
+
+    val embeddedLoginUrl: String?
+        get() = authObject?.takeIf {
+            it.poll.token.isNotBlank() && isEmbeddedOrigin(it.login) && isEmbeddedOrigin(it.poll.endpoint)
+        }?.login
+
+    fun isEmbeddedOrigin(url: String): Boolean {
+        val expected = embeddedLoginEndpoint?.toHttpUrlOrNull() ?: return false
+        val actual = url.toHttpUrlOrNull() ?: return false
+        return actual.isHttps && actual.host == expected.host && actual.port == expected.port &&
+            actual.username.isEmpty() && actual.password.isEmpty()
+    }
 
     val pendingAuthObjectJson: String?
         get() = authObject?.takeIf { !isCompleted }?.let { AuthObject.toJson(it) }
@@ -49,13 +63,27 @@ class LoginFlowV2(
     }
 
     suspend fun requestLoginResponse(url: String): String {
+        if (embeddedLoginEndpoint != null) {
+            stopPolling()
+            clearPendingLogin()
+            isCompleted = false
+        }
         baseUrl = url
         return withContext(Dispatchers.IO) { postLoginRequest(url) }
     }
 
-    fun parseLoginUrl(response: String): String? = loginUrlFromAuthObject(response) ?: loginUrlFromJsonObject(response)
+    fun parseLoginUrl(response: String): String? {
+        val url = loginUrlFromAuthObject(response)
+        if (embeddedLoginEndpoint != null) {
+            return embeddedLoginUrl
+        }
+        return url ?: loginUrlFromJsonObject(response)
+    }
 
     fun poll() {
+        if (embeddedLoginEndpoint != null && (embeddedLoginUrl == null || isCompleted)) {
+            return
+        }
         pollRequests.trySend(Unit)
         if (pollingJob?.isActive == true) {
             return
@@ -63,7 +91,8 @@ class LoginFlowV2(
 
         pollingJob = scope.launch(Dispatchers.IO) {
             while (isActive) {
-                withTimeoutOrNull(POLL_INTERVAL_MS) { pollRequests.receive() }
+                val interval = if (embeddedLoginEndpoint == null) POLL_INTERVAL_MS else EMBEDDED_POLL_INTERVAL_MS
+                withTimeoutOrNull(interval) { pollRequests.receive() }
                 if (!isCompleted && !pollOnce()) {
                     return@launch
                 }
@@ -158,6 +187,7 @@ class LoginFlowV2(
     companion object {
         private const val TAG = "LoginFlowV2"
         private const val POLL_INTERVAL_MS = 30_000L
+        private const val EMBEDDED_POLL_INTERVAL_MS = 5_000L
         private const val FALLBACK_POLL_PATH = "/poll"
         private const val JSON_KEY_POLL = "poll"
         private const val JSON_KEY_TOKEN = "token"

@@ -28,6 +28,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
 import android.webkit.URLUtil
@@ -73,6 +74,7 @@ import com.owncloud.android.authentication.status.AuthenticatorStatusMapper
 import com.owncloud.android.authentication.account.AuthenticatorAccountStore
 import com.owncloud.android.authentication.account.CredentialsVerifier
 import com.owncloud.android.authentication.dialog.LoginDialog
+import com.owncloud.android.authentication.loginflow.EmbeddedLoginPage
 import com.owncloud.android.authentication.loginflow.LoginBrowserLauncher
 import com.owncloud.android.authentication.loginflow.LoginFlowV2
 import com.owncloud.android.authentication.signup.SignupWebViewLogin
@@ -156,7 +158,12 @@ open class AuthenticatorActivity :
     private val gson = Gson()
     private val statusMapper by lazy { AuthenticatorStatusMapper(resources) }
     private val accountStore by lazy { AuthenticatorAccountStore(this, AccountManager.get(this), accountManager) }
-    private val loginFlow by lazy { LoginFlowV2(clientRepository, lifecycleScope, ::completeLoginFlow) }
+    private val embeddedLoginEndpoint by lazy {
+        getString(R.string.webview_login_url).takeIf { resources.getBoolean(R.bool.sehara_embedded_login) }
+    }
+    private val loginFlow by lazy {
+        LoginFlowV2(clientRepository, lifecycleScope, ::completeLoginFlow, embeddedLoginEndpoint)
+    }
 
     private var authenticatorAction = ACTION_CREATE
     private var account: Account? = null
@@ -209,10 +216,12 @@ open class AuthenticatorActivity :
             isFirstAuthAttempt = it.getBoolean(KEY_AUTH_IS_FIRST_ATTEMPT_TAG)
         }
 
-        val webLoginUrl = mdmWebLoginUrl() ?: providerWebLoginUrl() ?: brandedWebLoginUrl()
+        val webLoginUrl = embeddedLoginEndpoint ?: mdmWebLoginUrl() ?: providerWebLoginUrl() ?: brandedWebLoginUrl()
         if (webLoginUrl != null) {
             inflateWebViewLayout()
-            anonymouslyPostLoginRequest(webLoginUrl)
+            if (embeddedLoginEndpoint == null || !restoreEmbeddedLogin(savedInstanceState)) {
+                anonymouslyPostLoginRequest(webLoginUrl)
+            }
         } else {
             initServerUrlLogin(savedInstanceState)
         }
@@ -308,6 +317,12 @@ open class AuthenticatorActivity :
     }
 
     override fun onDestroy() {
+        if (embeddedLoginEndpoint != null) {
+            accountSetupWebviewBinding?.loginWebview?.let { view ->
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.destroy()
+            }
+        }
         operationsServiceConnection?.let {
             unbindService(it)
             operationsServiceBinder = null
@@ -523,14 +538,47 @@ open class AuthenticatorActivity :
             val response = loginFlow.requestLoginResponse(url)
             if (response.isEmpty()) {
                 Log_OC.e(TAG, "Login flow v2: login URL request returned an empty response")
-                SnackbarUtil.show(this@AuthenticatorActivity, R.string.authenticator_activity_empty_response_message)
+                if (embeddedLoginEndpoint != null) {
+                    showEmbeddedLoginError()
+                } else {
+                    SnackbarUtil.show(this@AuthenticatorActivity, R.string.authenticator_activity_empty_response_message)
+                }
                 return@launch
             }
 
-            val loginUrl = loginFlow.parseLoginUrl(response) ?: defaultLoginUrl()
-            initLoginInfoView()
-            loginBrowserLauncher.open(loginUrl)
+            val loginUrl = loginFlow.parseLoginUrl(response)
+            if (embeddedLoginEndpoint != null) {
+                if (loginUrl == null) {
+                    showEmbeddedLoginError()
+                    return@launch
+                }
+                showEmbeddedLogin(loginUrl)
+            } else {
+                initLoginInfoView()
+                loginBrowserLauncher.open(loginUrl ?: defaultLoginUrl())
+            }
         }
+    }
+
+    private fun restoreEmbeddedLogin(savedInstanceState: Bundle?): Boolean {
+        val authObjectJson = savedInstanceState?.getString(KEY_LOGIN_FLOW_AUTH_OBJECT) ?: return false
+        loginFlow.restore(authObjectJson)
+        val url = loginFlow.embeddedLoginUrl ?: return false
+        showEmbeddedLogin(url)
+        return true
+    }
+
+    private fun showEmbeddedLogin(url: String) {
+        val binding = accountSetupWebviewBinding ?: return
+        EmbeddedLoginPage(binding, loginFlow::isEmbeddedOrigin, loginFlow::poll, ::showEmbeddedLoginError).open(url)
+        loginFlow.poll()
+    }
+
+    private fun showEmbeddedLoginError() {
+        stopLoginFlowPolling()
+        loginFlow.clearPendingLogin()
+        accountSetupWebviewBinding?.loginWebviewProgressBar?.visibility = View.GONE
+        SnackbarUtil.show(this, R.string.authenticator_activity_login_error)
     }
 
     private fun defaultLoginUrl(): String {
@@ -544,6 +592,12 @@ open class AuthenticatorActivity :
             val loginUrlInfo: LoginUrlInfo? = gson.fromJson(response, LoginUrlInfo::class.java)
             if (loginUrlInfo == null) {
                 Log_OC.e(TAG, "Login flow v2: cannot complete, poll response has no credentials")
+                return
+            }
+            if (embeddedLoginEndpoint != null &&
+                (!loginUrlInfo.isValid(status) || !loginFlow.isEmbeddedOrigin(loginUrlInfo.server))
+            ) {
+                showEmbeddedLoginError()
                 return
             }
             loginFlow.isCompleted = loginUrlInfo.isValid(status)

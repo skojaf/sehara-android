@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ SPDX-FileCopyrightText: 2026 NeoWeb d.o.o.
+  ~ SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+<resources>
+    <bool name="sehara_embedded_login">false</bool>
+</resources>

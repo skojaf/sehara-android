@@ -15,6 +15,11 @@
     <string name="image_cache_provider_authority" translatable="false">ba.sehara.android.imageCache.provider</string>
     <string name="login_data_own_scheme" translatable="false">sehara</string>
 
+    <string name="nextcloud_user_agent" translatable="false">Sehara/%1$s%2$s</string>
+    <string name="office_user_agent" translatable="false">Mozilla/5.0 (Android %1$s) Mobile Sehara/%2$s</string>
+    <color name="primary">#2A4DB4</color>
+
+    <bool name="sehara_embedded_login">true</bool>
     <bool name="show_server_url_input">false</bool>
     <bool name="show_provider_or_own_installation">false</bool>
     <string name="webview_login_url" translatable="false">https://login.sehara.ba/index.php/login/v2</string>
