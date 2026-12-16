@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ SPDX-FileCopyrightText: 2026 NeoWeb d.o.o.
+  ~ SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+<resources>
+    <string name="app_name" translatable="false">Sehara</string>
+    <string name="default_display_name_for_root_folder" translatable="false">Sehara</string>
+    <string name="account_type" translatable="false">ba.sehara.android</string>
+    <string name="authority" translatable="false">ba.sehara.android.provider</string>
+    <string name="users_and_groups_search_authority" translatable="false">ba.sehara.android.users</string>
+    <string name="users_and_groups_share_with" translatable="false">ba.sehara.android.action.SHARE_WITH</string>
+    <string name="document_provider_authority" translatable="false">ba.sehara.android.documents</string>
+    <string name="file_provider_authority" translatable="false">ba.sehara.android.files</string>
+    <string name="image_cache_provider_authority" translatable="false">ba.sehara.android.imageCache.provider</string>
+    <string name="login_data_own_scheme" translatable="false">sehara</string>
+
+    <bool name="show_server_url_input">false</bool>
+    <bool name="show_provider_or_own_installation">false</bool>
+    <string name="webview_login_url" translatable="false">https://login.sehara.ba/index.php/login/v2</string>
+
+    <bool name="disable_intro">true</bool>
+    <bool name="show_whats_new">false</bool>
+    <bool name="participate_enabled">false</bool>
+    <bool name="recommend_enabled">false</bool>
+    <bool name="help_enabled">false</bool>
+    <bool name="privacy_enabled">false</bool>
+    <string name="sourcecode_url" translatable="false">https://github.com/skojaf/sehara-android</string>
+</resources>

@@ -147,9 +147,8 @@ android {
         }
 
         productFlavors {
-            // used for f-droid
             register("generic") {
-                applicationId = "com.nextcloud.client"
+                applicationId = "ba.sehara.android"
                 dimension = "default"
             }
 
